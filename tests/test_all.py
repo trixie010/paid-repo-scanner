@@ -287,4 +287,102 @@ st_bad, sent = run_with(False)
 assert len(sent) == 1 and not st_bad.seen("watchlist", "o/r#1"), "failed send must not mark seen"
 ok("e2e: FAILED send leaves issues unseen so the next run retries")
 
+# ------------------------------------------------------- github auth fallback
+import contextlib
+import importlib
+import io
+
+# Earlier test groups monkeypatched github.get with fake data; reload restores
+# the real implementation before exercising the auth logic directly.
+github = importlib.reload(github)
+
+_orig_req_get = github.requests.get
+_orig_sleep = github.time.sleep
+_saved_tokens = {k: os.environ.get(k) for k in ("GH_SCAN_TOKEN", "GITHUB_TOKEN")}
+
+class _Resp:
+    def __init__(self, code, data=None):
+        self.status_code = code
+        self.headers = {}
+        self.text = ""
+        self._data = data
+    def json(self):
+        return self._data
+
+try:
+    github.time.sleep = lambda s: None
+    github._invalid_tokens.clear()
+    os.environ["GH_SCAN_TOKEN"] = "bad-token"
+    os.environ["GITHUB_TOKEN"] = "good-token"
+    seen_auth = []
+    def _fake_fallback(url, headers=None, params=None, timeout=None):
+        seen_auth.append(headers.get("Authorization"))
+        if headers.get("Authorization") == "Bearer bad-token":
+            return _Resp(401)
+        return _Resp(200, {"ok": True})
+    github.requests.get = _fake_fallback
+    assert github.get("https://api.github.com/x") == {"ok": True}
+    assert seen_auth == ["Bearer bad-token", "Bearer good-token"], seen_auth
+    ok("github: 401 on GH_SCAN_TOKEN falls back to GITHUB_TOKEN")
+
+    seen_auth.clear()
+    assert github.get("https://api.github.com/x") == {"ok": True}
+    assert seen_auth == ["Bearer good-token"], "rejected token must be remembered"
+    ok("github: rejected token is remembered for the rest of the process")
+
+    os.environ["GITHUB_TOKEN"] = "also-bad"
+    github._invalid_tokens.clear()
+    seen_auth.clear()
+    def _fake_all_401(url, headers=None, params=None, timeout=None):
+        seen_auth.append(headers.get("Authorization"))
+        return _Resp(401)
+    github.requests.get = _fake_all_401
+    try:
+        github.get("https://api.github.com/x")
+        raise AssertionError("expected GitHubAuthError")
+    except github.GitHubAuthError:
+        pass
+    assert seen_auth == ["Bearer bad-token", "Bearer also-bad"], seen_auth
+    ok("github: all rejected tokens raise GitHubAuthError (not silent None)")
+
+    seen_auth.clear()
+    try:
+        github.get("https://api.github.com/x")
+        raise AssertionError("expected GitHubAuthError on later call")
+    except github.GitHubAuthError:
+        pass
+    assert seen_auth == [], "should raise before making network calls"
+    ok("github: no working credential raises immediately without network calls")
+finally:
+    github.requests.get = _orig_req_get
+    github.time.sleep = _orig_sleep
+    github._invalid_tokens.clear()
+    for _k, _v in _saved_tokens.items():
+        if _v is None:
+            os.environ.pop(_k, None)
+        else:
+            os.environ[_k] = _v
+
+# ---------------------------------------------------- fatal auth exits the run
+_orig_github_get = github.get
+_orig_state_path = scan.STATE_PATH
+try:
+    def _auth_boom(*a, **k):
+        raise github.GitHubAuthError("all tokens rejected")
+    github.get = _auth_boom
+    scan.STATE_PATH = os.path.join(TMP, "fatal_auth_state.json")
+    _buf = io.StringIO()
+    _code = None
+    with contextlib.redirect_stdout(_buf):
+        try:
+            scan.main()
+        except SystemExit as e:
+            _code = e.code
+    assert _code == 1, f"expected exit code 1, got {_code}"
+    assert "[fatal]" in _buf.getvalue(), _buf.getvalue()
+    ok("scan: GitHubAuthError is fatal (exit 1) instead of looking like an empty scan")
+finally:
+    github.get = _orig_github_get
+    scan.STATE_PATH = _orig_state_path
+
 print(f"\nALL {len(passed)} CHECK GROUPS PASSED")

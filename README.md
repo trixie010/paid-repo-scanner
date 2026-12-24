@@ -42,7 +42,9 @@ with 10-minute runs, stay under about 30 repos. Authenticated requests get
 
 ## Discovery
 
-Runs weekly (Mondays). Looks for paid work **anywhere on GitHub**, using two
+Runs weekly (Mondays). If the Monday run is delayed or skipped by GitHub, the
+next ordinary watchlist run catches up automatically once discovery is more than
+~6.5 days overdue. Looks for paid work **anywhere on GitHub**, using two
 sources merged into one ranked list.
 
 **Issues** created in the last few days with a bounty label, a points label
@@ -129,6 +131,13 @@ Settings, Secrets and variables, Actions, New repository secret:
 | `GH_SCAN_TOKEN` | your GitHub token |
 | `TELEGRAM_BOT_TOKEN` | token from BotFather |
 | `TELEGRAM_CHAT_ID` | your chat ID |
+
+The workflow also passes the built-in `GITHUB_TOKEN` as an automatic fallback.
+If `GH_SCAN_TOKEN` is missing, expired or revoked (401), the scanner switches to
+`GITHUB_TOKEN` and remembers the rejected token for the rest of the run. If
+every configured token is rejected, the run exits with an error instead of
+silently looking like an empty scan — check the Actions log, then replace
+`GH_SCAN_TOKEN`.
 
 **This repo is public. Never put a token in any file.** Secrets live only in
 the Actions settings. If one leaks, revoke it (`/revoke` in BotFather, or delete

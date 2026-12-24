@@ -54,6 +54,9 @@ jobs:
         env:
           MODE: ${{ steps.mode.outputs.value }}
           GH_SCAN_TOKEN: ${{ secrets.GH_SCAN_TOKEN }}
+          # Built-in fallback if the fine-grained GH_SCAN_TOKEN secret is missing,
+          # expired or revoked. Public read-only API calls work with this token.
+          GITHUB_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # The repo is public, so leave this unset unless you want alerts

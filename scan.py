@@ -2,12 +2,40 @@
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 from scanner import discovery, notify, state as state_mod, watchlist
 
 MODE = os.environ.get("MODE", "all").lower()
 STATE_PATH = os.environ.get("STATE_PATH", "data/seen.json")
 DRY_RUN = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
+
+
+DISCOVERY_MARKER = "__last_run__"
+DISCOVERY_CATCHUP_AGE = timedelta(days=6, hours=12)
+
+
+def _mark_discovery_run(state):
+    state.data["discovery"][DISCOVERY_MARKER] = datetime.now(timezone.utc).isoformat()
+
+
+def _discovery_overdue(state, now=None):
+    """True when no discovery run has completed in the last ~6.5 days.
+
+    The Monday cron can be delayed or skipped by GitHub; this lets an ordinary
+    watchlist run catch up automatically instead of waiting another full week.
+    """
+    last = state.data.get("discovery", {}).get(DISCOVERY_MARKER)
+    if not last:
+        return True
+    try:
+        ts = datetime.fromisoformat(last.replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return True
+    now = now or datetime.now(timezone.utc)
+    return now - ts >= DISCOVERY_CATCHUP_AGE
 
 
 def run_watchlist(state):
@@ -27,6 +55,7 @@ def run_watchlist(state):
 
 def run_discovery(state):
     items = discovery.collect(state)
+    _mark_discovery_run(state)
     print(f"Discovery: {len(items)} candidates")
     if not items:
         return
@@ -43,12 +72,25 @@ def main():
     if not DRY_RUN and not (notify.TG_TOKEN and notify.TG_CHAT_ID):
         sys.exit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (or DRY_RUN=1).")
     state = state_mod.State(STATE_PATH)
-    if MODE in ("watchlist", "all"):
-        run_watchlist(state)
-    if MODE in ("discovery", "all"):
-        run_discovery(state)
+    try:
+        run_modes(state)
+    except Exception as e:
+        if e.__class__.__name__ == "GitHubAuthError":
+            print(f"[fatal] {e}")
+            sys.exit(1)
+        raise
     if not DRY_RUN:
         state.save()
+
+
+def run_modes(state):
+    if MODE in ("watchlist", "all"):
+        run_watchlist(state)
+        if MODE == "watchlist" and _discovery_overdue(state):
+            print("Discovery is overdue (missed/delayed weekly run) — running catch-up.")
+            run_discovery(state)
+    if MODE in ("discovery", "all"):
+        run_discovery(state)
 
 
 if __name__ == "__main__":

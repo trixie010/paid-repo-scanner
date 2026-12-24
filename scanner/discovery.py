@@ -24,7 +24,7 @@ from . import github, signals
 MAX_COMMENTS = int(os.environ.get("MAX_COMMENTS", "25"))
 MAX_RESULTS = int(os.environ.get("MAX_RESULTS", "12"))          # entries per message
 PER_REPO_CAP = int(os.environ.get("PER_REPO_CAP", "3"))          # issues shown per repo
-LOOKBACK_DAYS = int(os.environ.get("DISCOVERY_LOOKBACK_DAYS", "3"))
+LOOKBACK_DAYS = int(os.environ.get("DISCOVERY_LOOKBACK_DAYS", "7"))
 MIN_STARS = int(os.environ.get("MIN_STARS", "5"))
 MAX_IDLE_DAYS = int(os.environ.get("MAX_IDLE_DAYS", "60"))
 MAX_FILE_CHECKS = int(os.environ.get("MAX_FILE_CHECKS", "25"))   # keeps API use bounded
@@ -47,6 +47,10 @@ ISSUE_QUERIES = [
     'is:issue is:open label:drips-wave created:>{since}',
     'is:issue is:open "GitHub Sponsors" contributors paid created:>{since}',
     'is:issue is:open "$" bounty in:title,body created:>{since}',
+    'is:issue is:open label:algora created:>{since}',
+    'is:issue is:open label:opire created:>{since}',
+    'is:issue is:open label:polar created:>{since}',
+    'is:issue is:open bounty label:"good first issue" created:>{since}',
 ]
 
 # Code search is strict and partial, so these are few and specific.

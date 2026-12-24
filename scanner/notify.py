@@ -6,6 +6,7 @@ they can mark items as seen AFTER a successful send instead of before.
 
 import os
 import re
+import time
 
 import requests
 
@@ -77,7 +78,15 @@ def notify(text, title="Scanner alert"):
     if TG_TOKEN and TG_CHAT_ID:
         try:
             for part in split_message(text):
-                _telegram(part)
+                for attempt in range(3):
+                    try:
+                        _telegram(part)
+                        break
+                    except Exception as e:
+                        if attempt == 2:
+                            raise
+                        print(f"[warn] Telegram send failed (attempt {attempt + 1}/3): {e}")
+                        time.sleep(1.5 * (attempt + 1))
             delivered = True
         except Exception as e:
             print(f"[error] Telegram failed: {e}")
