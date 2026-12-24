@@ -51,18 +51,37 @@ sources merged into one ranked list.
 (like `200 points`), a program label (`drips-wave`), a dollar amount, or a named
 payout platform. A bare `paid` or `reward` label is **not** enough on its own:
 those mean paid-plan features and in-game rewards in many repos. They only count
-when backed by a dollar amount or a payout platform.
+when backed by a payment-context dollar amount or a payout platform.
+
+Issue dollar amounts need payment context: a bounty/reward/payout amount tied to
+work. Unrelated numbers in news or daily-digest issues are rejected, as are
+costs, settlements, pricing, funding rounds, profit-sharing text and rate tables.
+Payout-platform mentions follow the same rule: work platforms can be a lead,
+while donation/sponsorship platforms (`GitHub Sponsors`, `Open Collective`, etc.)
+need explicit payment-for-work wording and are ignored in "support us", "donate"
+or "add funds" template footers.
 
 **Files**: `CONTRIBUTING.md` and `README.md` wording where **the project** says it
 pays contributors, for example "contributors are paid via GitHub Sponsors" or "we
 run a bounty program". The text is read **one sentence at a time**, and a sentence
-is thrown out if the payer is not the project. Rejected shapes include:
+is thrown out if the payer is not the project or the wording is about
+donations/support. Rejected shapes include:
 
 - "if you are contributing as part of paid work" (your employer pays)
+- "compensated by their employer / a third party" (not the project)
 - "bug reports from paying customers" (customers pay)
 - "pay attention to your issues" (the verb, not money)
-- "not automatically paid", "please don't contribute just for bounties" (negations)
+- "not automatically paid", "not compensated", "no payout" (negations)
 - "legal issues regarding the bounties" (about liability, not payment)
+- "support the project through GitHub Sponsors", "donate via Open Collective",
+  "leave a tip", "add funds to the Open Collective Bounties Project" (donations,
+  sponsorship footers or issue-template boilerplate)
+- "we have funding to work on them", "payments via PayPal" (costs/support, not a
+  claim that contributors are paid)
+
+Every alert links to the source that actually matched: issues link to the exact
+issue URL, and file findings link to the file on its default branch with a
+`#L<line>` anchor for the matching sentence.
 
 Each result shows a tier, why it matched, the matching sentence, and the payout
 channel:
@@ -70,7 +89,7 @@ channel:
 | Tier | Meaning |
 |---|---|
 | A | The project says it pays contributors, or money/points sit on an issue |
-| B | A payout platform is named, or a dollar amount sits near contribution wording |
+| B | A payout platform is named in payment context, or an amount sits near work wording |
 | C | A `FUNDING.yml` only. Accepts donations, not proof of payouts |
 
 Payout platforms recognised: GitHub Sponsors, Drips, Algora, Opire, Polar,
@@ -83,10 +102,10 @@ before withdrawing. Check that before spending time on any program.
 shown per message, and the rest are **held for the next run, not lost**.
 
 **Skipped:** pull requests, assigned issues, crowded threads, repos named like
-bounty trackers, archived/forked/idle repos, and a short off-topic blocklist
-(casino, airdrop, referral, article writing). Edit `BLOCKLIST` in
-`scanner/discovery.py`. It is a plain substring match, so remove a word if it
-blocks something real.
+bounty trackers/brokers/boards/feeds, archived/forked/idle repos, and a short
+off-topic blocklist (casino, airdrop, referral, article writing). Edit
+`BLOCKLIST` in `scanner/discovery.py`. It is a plain substring match, so remove
+a word if it blocks something real.
 
 **What it cannot do:** a repo saying it pays contributors is a claim, not proof. Some hits will
 be crypto or token projects, and the scanner cannot tell whether a bounty there is real money.

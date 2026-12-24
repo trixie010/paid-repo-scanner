@@ -135,6 +135,100 @@ assert signals.classify_issue(mk_issue(body="see https://algora.io/x"))["tier"] 
 assert signals.classify_issue(mk_issue(labels=["bug"], body="it crashes")) is None
 ok("signals: issue labels/points/amount -> A, platform link -> B, plain bug -> none")
 
+# Real false positives from live discovery: donation/support pages, costs and news
+# mentions must not look like paid contributor work.
+DONATION_FP = [
+    "We offer several ways for individuals and organizations to contribute to the project's sustainability:\n\n- [GitHub Sponsors](https://github.com/sponsors/foo)\n- [Open Collective](https://opencollective.com/foo)",
+    "If you would like to help cover the cost of running the service, you can support the project through [GitHub Sponsors](https://github.com/sponsors/foo).",
+    "Sponsor - Support the maintainers through GitHub Sponsors: @alice.",
+    "We also welcome sponsorships through GitHub Sponsors.",
+    "You can donate through [GitHub Sponsors](https://github.com/sponsors/foo).",
+    "If you like this project, you can also leave a tip on GitHub Sponsors, Ko-fi or PayPal.",
+    "We all know your bounty program is awesome.",
+    "Bug fixes are not compensated.",
+    "We reward contributors with points for every accepted patch.",
+    "We in general do not have the resources to review or assist with such changes unless we have funding to work on them.",
+    "It's your responsibility to verify you can receive payments via PayPal",
+    "This is unpaid work for the project.",
+]
+for t in DONATION_FP:
+    r = signals.classify_text(t)
+    assert r is None, f"false positive should be rejected: {t} -> {r}"
+ok(f"signals: {len(DONATION_FP)} donation/cost/non-payment docs rejected")
+
+# A real bounty-guidelines section that says payments happen stays a hit, even
+# when donation/support wording appears earlier in the same section.
+UNITY = (
+    "Bounty Guidelines\n"
+    "***\n"
+    "We all know your bounty program is awesome. But we need to be clear about it.\n"
+    "\n"
+    "* Bounty's are not a right, they are a favor\n"
+    "* We will only use PayPal\n"
+    "* It's your responsibility to verify you can receive payments via PayPal\n"
+    "* Code needs to be fully reviewed, tested and merged before the bounty will be paid\n"
+)
+r = signals.classify_text(UNITY)
+assert r and r["tier"] == "A" and r["line"] == 8, r
+assert "bounty will be paid" in r["snippet"], r
+ok("signals: real bounty guidelines detected at the actual paying sentence/line")
+
+PLATFORM_TP = [
+    "We use Algora to pay contributors.",
+    "Payments go through https://github.com/sponsors/acme for merged work.",
+    "Join the Stellar Wave on drips.network",
+]
+for t in PLATFORM_TP:
+    r = signals.classify_text(t)
+    assert r and r["tier"] == "B" and r["platforms"], f"real platform claim lost: {t} -> {r}"
+ok("signals: explicit pay-for-work platform mentions still detected")
+
+r = signals.classify_text("Intro\n\nWe pay contributors for accepted fixes.\n")
+assert r and r["line"] == 3, r
+ok("signals: matching sentence carries its source line number")
+
+ISSUE_FP = [
+    {"title": "READ: Steady hours, 3 minutes and 3 dollars for frame and posts",
+     "body": "The same runs took 355 to 369 s and cost 3.37 to 3.65 dollars.",
+     "labels": [{"name": "paid"}]},
+    {"title": "[daily digest] 2026-12-24",
+     "body": "- [MoneyGram agrees to $5 million settlement after 2024 cyberattack](https://example.com)",
+     "labels": []},
+    {"title": "Permission to redistribute PicoDrive",
+     "body": "OSCILLUNE accepts optional voluntary support through Ko-fi and GitHub Sponsors; no payment is required to download or use it.",
+     "labels": []},
+    {"title": "Segment details page counts pending contacts for every email that uses the segment",
+     "body": "<br /><hr> If you are a member of Mautic, you can add some funds to the Open Collective Bounties Project so that the person who completes this task can claim those funds once it is merged by a member of the core team!",
+     "labels": []},
+    {"title": "Startup raises $5 million to fix bugs",
+     "body": "The funding round was led by an existing investor.", "labels": []},
+    {"title": "New laptop with faster bug fixes launches for $999",
+     "body": "Available next month.", "labels": []},
+    {"title": "Follow our project",
+     "body": "See our Open Collective page for updates.", "labels": []},
+    {"title": "Sponsor us",
+     "body": "Support us on GitHub Sponsors.", "labels": []},
+    {"title": "Review request: draft profit-sharing pages",
+     "body": "- Profit-sharing: 20% of net profit. - Payout floors: `$100` standard, `$25` for students or contributors below the poverty line in their country.",
+     "labels": []},
+]
+for it in ISSUE_FP:
+    r = signals.classify_issue(it)
+    assert r is None, f"issue false positive should be rejected: {it['title']} -> {r}"
+ok(f"signals: {len(ISSUE_FP)} live-style issue false positives rejected")
+
+r = signals.classify_issue({
+    "title": "[bug bounty] test suite skips two directories",
+    "body": "Claimed class: harmless ($10), since the primary defect is skipped coverage.",
+    "labels": [],
+})
+assert r and r["tier"] == "A"
+ok("signals: explicit bug-bounty issue with payout class still detected")
+
+r = signals.classify_issue({"title": "Fix parser bug for $50", "body": "", "labels": []})
+assert r and r["tier"] == "B", r
+ok("signals: work-linked issue amount without an explicit payer stays tier B")
+
 # ---- regression: real false positives seen in a live Telegram alert
 REAL_FP = [
   "If you are contributing as part of paid work, a written agreement from your employer may be needed.",
@@ -145,6 +239,11 @@ REAL_FP = [
   "Please don't contribute if you are not using the product and are just here for bounties, thank you.",
   "A merged documentation PR is not automatically paid adoption.",
   "You are responsible for any legal issues regarding the bounties.",
+  "Contributors are never remunerated for merged PRs.",
+  "There is no payout for accepted pull requests.",
+  "Fixes are remunerated by a third party.",
+  "Contributors are paid by an external donor.",
+  "Bug fixes are compensated by their employer.",
 ]
 for t in REAL_FP:
     r = signals.classify_text(t)
@@ -184,6 +283,8 @@ ISS = {
   "assigned": disc(6, "x", labels=["bounty"], assignees=[{"login": "a"}]),
   "crowded":  disc(7, "x", labels=["bounty"], comments=30),
   "meta":     disc(8, "x", repo="me/bounty-watch", labels=["bounty"]),
+  "broker":   disc(12, "[BOUNTY] list another repo's task", repo="me/floky-board", labels=["bounty"]),
+  "feed":     disc(13, "bounty feed item", repo="me/bounty-feed", labels=["bounty"]),
   "casino":   disc(9, "casino airdrop $500", labels=["bounty"]),
   "coins":    disc(10, "pays coins in game", labels=["reward"]),
   "product":  disc(11, "Button field", labels=["paid"]),
@@ -198,7 +299,7 @@ st2 = state_mod.State(os.path.join(TMP, "d_state.json"))
 items = discovery.collect(st2)
 got = {i["url"].rsplit("/", 1)[1]: i["tier"] for i in items}
 assert got == {"1": "A", "2": "A", "3": "B"}, got
-ok("discovery: labels/points/amount kept, plain/PR/assigned/crowded/meta/blocklisted dropped")
+ok("discovery: labels/points/amount kept, plain/PR/assigned/crowded/meta/broker/feed/blocklisted dropped")
 assert items[-1]["tier"] == "B", "tier A must be listed before B"
 ok("discovery: strongest tier listed first")
 
@@ -210,7 +311,9 @@ entries, shown_keys, hidden = discovery.group(items)
 msg = discovery.format_message(entries, hidden)
 assert "why:" in msg and "channel:" in msg and "Hints, not proof" in msg
 assert "KYC" in msg, "Drips/Stellar Wave issue should carry the KYC note"
-ok("discovery: alert shows reason, payout channel and KYC note")
+assert 'href="https://github.com/acme/app/issues/1"' in msg
+assert 'href="https://github.com/acme/app"' not in msg, "issue alert must link to the issue, not the repo root"
+ok("discovery: alert shows reason, payout channel, KYC note and exact issue link")
 
 
 # ---- grouping: one repo cannot flood the alert, and unseen overflow is kept
@@ -234,7 +337,7 @@ ok("grouping: repos beyond the message cap are NOT marked shown, so they arrive 
 
 # ---- file source
 import base64
-README = "Contributors whose pull requests are merged are paid automatically via GitHub Sponsors."
+README = "Project\n\nContributors whose pull requests are merged are paid automatically via GitHub Sponsors."
 def fake_files(url, params=None, headers=None):
     if url.endswith("/search/code"):
         return {"items": [{"repository": {"full_name": "new/proj"}, "path": "CONTRIBUTING.md"},
@@ -243,15 +346,15 @@ def fake_files(url, params=None, headers=None):
                           {"repository": {"full_name": "tiny/none"}, "path": "README.md"}]}
     if url.endswith("/repos/new/proj"):
         return dict(archived=False, fork=False, stargazers_count=12, html_url="https://github.com/new/proj",
-                    pushed_at=iso(1), created_at=iso(20), description="A project")
+                    default_branch="main", pushed_at=iso(1), created_at=iso(20), description="A project")
     if url.endswith("/repos/old/dead"):
-        return dict(archived=False, fork=False, stargazers_count=90, html_url="x", pushed_at=iso(400),
-                    created_at=iso(800), description="")
+        return dict(archived=False, fork=False, stargazers_count=90, html_url="x", default_branch="main",
+                    pushed_at=iso(400), created_at=iso(800), description="")
     if url.endswith("/repos/tiny/none"):
         return dict(archived=False, fork=False, stargazers_count=50, html_url="https://github.com/tiny/none",
-                    pushed_at=iso(1), created_at=iso(200), description="")
+                    default_branch="main", pushed_at=iso(1), created_at=iso(200), description="")
     if url.endswith("/contents/CONTRIBUTING.md"):
-        return {"content": base64.b64encode(README.encode()).decode()}
+        return {"content": base64.b64encode(README.encode()).decode()}  # no html_url: fallback must build it
     if url.endswith("/contents/README.md"):
         return {"content": base64.b64encode(b"Just a normal readme about building software.").decode()}
     return None
@@ -261,10 +364,18 @@ files = discovery.file_candidates(st3)
 assert [f["repo"] for f in files] == ["new/proj"], [f["repo"] for f in files]
 f = files[0]
 assert f["tier"] == "A" and ("GitHub Sponsors", False) in f["platforms"] and f["age_days"] == 20
+assert f["line"] == 3, f.get("line")
+assert f["url"] == "https://github.com/new/proj/blob/main/CONTRIBUTING.md#L3", f["url"]
+assert discovery._file_source_url(
+    "new/proj", {"default_branch": "dev"}, "docs/CONTRIBUTING.md",
+    {"html_url": "https://github.com/new/proj/blob/dev/docs/CONTRIBUTING.md"}, 7,
+) == "https://github.com/new/proj/blob/dev/docs/CONTRIBUTING.md#L7"
 ok("discovery: file search keeps a real claim, drops idle/meta/no-claim repos")
 m = discovery.format_message(discovery.group(files)[0])
-assert "🆕" in m and "GitHub Sponsors" in m and "CONTRIBUTING.md" in m
-ok("discovery: new repos are flagged 🆕 and show the source file")
+assert "🆕" in m and "GitHub Sponsors" in m and "CONTRIBUTING.md:3" in m
+assert 'href="https://github.com/new/proj/blob/main/CONTRIBUTING.md#L3"' in m
+assert 'href="https://github.com/new/proj"' not in m, "file alert must link to the file, not the repo root"
+ok("discovery: new repos are flagged 🆕 and link to the exact source file and line")
 
 # ---------------------------------------------------------------- notify
 parts = notify.split_message("\n\n".join(["x" * 900] * 10))

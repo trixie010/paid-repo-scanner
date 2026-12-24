@@ -18,6 +18,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from . import github, signals
 
@@ -30,8 +31,11 @@ MAX_IDLE_DAYS = int(os.environ.get("MAX_IDLE_DAYS", "60"))
 MAX_FILE_CHECKS = int(os.environ.get("MAX_FILE_CHECKS", "25"))   # keeps API use bounded
 NEW_REPO_DAYS = 90
 
-# Repos that track or farm bounties rather than pay them
-META_REPO = re.compile(r"bounty|bounties|scout|farm|hunter|watch|tracker|plaza", re.I)
+# Repos that track, farm or broker bounties rather than pay them
+META_REPO = re.compile(
+    r"bounty|bounties|scout|farm|hunter|watch|tracker|plaza|broker|aggregator|radar|\bboard\b|\bfeed\b",
+    re.I,
+)
 
 # Off-topic content, not a judgement about legitimacy. Discovery only.
 BLOCKLIST = [
@@ -117,6 +121,18 @@ def _decode(content):
         return ""
 
 
+def _file_source_url(repo_full, repo_meta, path, file_meta, line=None):
+    """Link to the exact file (and line) the snippet came from, not the repo root."""
+    base = (file_meta or {}).get("html_url")
+    if not base:
+        branch = (repo_meta or {}).get("default_branch") or "HEAD"
+        base = f"https://github.com/{repo_full}/blob/{branch}/{quote(str(path), safe='/')}"
+    base = base.split("#", 1)[0]
+    if line:
+        base += f"#L{line}"
+    return base
+
+
 def file_candidates(state):
     """Search code for payment wording, then confirm by reading the file."""
     repos = {}
@@ -153,12 +169,15 @@ def file_candidates(state):
             continue
 
         created = datetime.fromisoformat(repo["created_at"].replace("Z", "+00:00"))
+        line = sig.get("line")
         out.append({
-            "key": key, "kind": "repo", "url": repo["html_url"], "repo": full,
+            "key": key, "kind": "repo",
+            "url": _file_source_url(full, repo, path, f, line),
+            "repo": full,
             "title": (repo.get("description") or "")[:100],
             "stars": repo["stargazers_count"],
             "age_days": (datetime.now(timezone.utc) - created).days,
-            "file": path, **sig,
+            "file": path, "line": line, **sig,
         })
         time.sleep(0.5)
     return out
@@ -211,7 +230,9 @@ def format_message(entries, hidden=0):
             meta = f'💬 {it["comments"]} · {e(it["title"][:80])}'
         else:
             new = "🆕 " if it["age_days"] < NEW_REPO_DAYS else ""
-            meta = f'{new}⭐ {it["stars"]} · in {e(it["file"])}'
+            file_label = e(it["file"]) + (f':{it["line"]}' if it.get("line") else "")
+            meta = (f'{new}⭐ {it["stars"]} · in '
+                    f'<a href="{e(it["url"])}">{file_label}</a>')
         lines.append(f"{head}\n    {meta}")
         if it.get("count", 1) > 1:
             more = it["count"] - 1
