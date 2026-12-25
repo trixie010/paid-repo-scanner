@@ -75,6 +75,12 @@ cfg = {"repos": ["o/r", "o/r"], "orgs": ["big"], "org_repo_limit": 30}
 assert watchlist.expand_repos(cfg) == ["o/r", "big/a"], watchlist.expand_repos(cfg)
 ok("watchlist: org expansion skips archived/forks and dedupes")
 
+with open(os.path.join(ROOT, "watchlist.json"), encoding="utf-8") as fh:
+    shipped_cfg = json.load(fh)
+assert not any("tscircuit" in r.lower() for r in shipped_cfg.get("repos", [])), shipped_cfg
+assert not any("tscircuit" in o.lower() for o in shipped_cfg.get("orgs", [])), shipped_cfg
+ok("watchlist: shipped config does not track tscircuit issues")
+
 # --------------------------------------------------------------- signals
 from scanner import signals
 POS = [

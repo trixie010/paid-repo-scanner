@@ -35,10 +35,13 @@ it"), so it can miss unusual wording. Read the issue before you start.
 No keyword filter is applied to the watchlist. Everything in your watched
 repos is shown.
 
-**Watching a whole org:** tscircuit has 200+ repos. Adding `"orgs": ["tscircuit"]`
+**Watching a whole org:** some orgs have 200+ repos. Adding `"orgs": ["acme"]`
 covers the 30 most recently pushed. Each repo costs API calls every run, so
 with 10-minute runs, stay under about 30 repos. Authenticated requests get
 5,000 per hour, and each run uses roughly (repos + a few) calls.
+
+The shipped `watchlist.json` has an empty `repos` list, so it does not watch
+any repositories (including tscircuit) until you add your own.
 
 ## Discovery
 
@@ -212,8 +215,8 @@ python tests/test_all.py                   # offline tests with mocked GitHub
 - Search returns at most 1,000 results per query and only what GitHub indexes.
 - Discovery finds candidates, not confirmed payers. Many programs also need ID verification that not every contributor can pass.
 - It cannot tell whether a bounty is still funded or whether payouts happen.
-- Monthly-stipend programs (like tscircuit's sponsorship) are rarely tagged, so
-  the watchlist is how you follow them, not discovery.
+- Monthly-stipend programs and sponsorships are rarely tagged, so the
+  watchlist is how you follow them, not discovery.
 
 ## State file
 

@@ -1,12 +1,5 @@
 {
-  "repos": [
-    "tscircuit/core",
-    "tscircuit/footprinter",
-    "tscircuit/schematic-symbols",
-    "tscircuit/circuit-to-svg",
-    "tscircuit/cli",
-    "tscircuit/tscircuit.com"
-  ],
+  "repos": [],
   "orgs": [],
   "org_repo_limit": 30,
   "lookback_days": 2,
