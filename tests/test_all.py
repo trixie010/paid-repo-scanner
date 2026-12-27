@@ -404,6 +404,21 @@ st_bad, sent = run_with(False)
 assert len(sent) == 1 and not st_bad.seen("watchlist", "o/r#1"), "failed send must not mark seen"
 ok("e2e: FAILED send leaves issues unseen so the next run retries")
 
+# ------------------------------------------------- daily discovery schedule
+_wf = open(os.path.join(ROOT, ".github", "workflows", "scan.yml"), encoding="utf-8").read()
+assert 'cron: "7 8 * * *"' in _wf, "discovery should be scheduled daily"
+assert 'cron: "7 8 * * 1"' not in _wf, "old weekly discovery cron must be gone"
+assert 'github.event.schedule }}" = "7 8 * * *"' in _wf, "daily cron must map to discovery mode"
+ok("workflow: discovery runs daily instead of weekly")
+
+def _disc_state(age):
+    st = state_mod.State(os.path.join(TMP, f"disc_{age}.json"))
+    st.data["discovery"]["__last_run__"] = (now - age).isoformat()
+    return st
+assert not scan._discovery_overdue(_disc_state(timedelta(hours=24)), now)
+assert scan._discovery_overdue(_disc_state(timedelta(hours=25)), now)
+ok("scan: missed daily discovery catches up on the next watchlist run")
+
 # ------------------------------------------------------- github auth fallback
 import contextlib
 import importlib

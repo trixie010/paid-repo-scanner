@@ -5,9 +5,9 @@ on:
     # Watchlist: every 10 minutes, at off-minutes. GitHub delays jobs that start
     # at :00, :15, :30 and :45 the most, so those are avoided.
     - cron: "3,13,23,33,43,53 * * * *"
-    # Discovery: weekly, Mondays 08:07 UTC. Uses several search calls, so it
-    # stays slow on purpose.
-    - cron: "7 8 * * 1"
+    # Discovery: daily at 08:07 UTC. Uses several search calls, so it stays
+    # slow on purpose.
+    - cron: "7 8 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -43,7 +43,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "value=${{ github.event.inputs.mode }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "7 8 * * 1" ]; then
+          elif [ "${{ github.event.schedule }}" = "7 8 * * *" ]; then
             echo "value=discovery" >> "$GITHUB_OUTPUT"
           else
             echo "value=watchlist" >> "$GITHUB_OUTPUT"

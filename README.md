@@ -3,8 +3,8 @@
 Sends Telegram alerts for two things, both run by GitHub Actions:
 
 1. **Watchlist** (every ~10 minutes): new open issues in repos you choose. Issues that are already taken are hidden, so an alert means there is still something you can grab.
-2. **Discovery** (weekly, Mondays): issues and repo files elsewhere on GitHub
-   that suggest paid work, ranked by how direct the evidence is.
+2. **Discovery** (daily, around 08:07 UTC): issues and repo files elsewhere on
+   GitHub that suggest paid work, ranked by how direct the evidence is.
 
 ## Watchlist
 
@@ -45,9 +45,9 @@ any repositories (including tscircuit) until you add your own.
 
 ## Discovery
 
-Runs weekly (Mondays). If the Monday run is delayed or skipped by GitHub, the
-next ordinary watchlist run catches up automatically once discovery is more than
-~6.5 days overdue. Looks for paid work **anywhere on GitHub**, using two
+Runs daily around 08:07 UTC. If the daily run is delayed or skipped by GitHub,
+the next ordinary watchlist run catches up automatically once discovery is more
+than ~24.5 hours overdue. Looks for paid work **anywhere on GitHub**, using two
 sources merged into one ranked list.
 
 **Issues** created in the last few days with a bounty label, a points label

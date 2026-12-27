@@ -12,7 +12,7 @@ DRY_RUN = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
 
 
 DISCOVERY_MARKER = "__last_run__"
-DISCOVERY_CATCHUP_AGE = timedelta(days=6, hours=12)
+DISCOVERY_CATCHUP_AGE = timedelta(hours=24, minutes=30)
 
 
 def _mark_discovery_run(state):
@@ -20,10 +20,10 @@ def _mark_discovery_run(state):
 
 
 def _discovery_overdue(state, now=None):
-    """True when no discovery run has completed in the last ~6.5 days.
+    """True when no discovery run has completed in the last ~24.5 hours.
 
-    The Monday cron can be delayed or skipped by GitHub; this lets an ordinary
-    watchlist run catch up automatically instead of waiting another full week.
+    The daily cron can be delayed or skipped by GitHub; this lets an ordinary
+    watchlist run catch up automatically instead of waiting another full day.
     """
     last = state.data.get("discovery", {}).get(DISCOVERY_MARKER)
     if not last:
@@ -87,7 +87,7 @@ def run_modes(state):
     if MODE in ("watchlist", "all"):
         run_watchlist(state)
         if MODE == "watchlist" and _discovery_overdue(state):
-            print("Discovery is overdue (missed/delayed weekly run) — running catch-up.")
+            print("Discovery is overdue (missed/delayed daily run) — running catch-up.")
             run_discovery(state)
     if MODE in ("discovery", "all"):
         run_discovery(state)
