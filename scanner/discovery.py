@@ -4,8 +4,9 @@ Two sources, one ranked list:
 
   issues  search for recently created open issues with bounty/points/program
           labels, dollar amounts, or a named payout platform
-  files   search CONTRIBUTING / README files for wording that links merged
-          contributions to payment (including "paid via GitHub Sponsors")
+  files   search CONTRIBUTING / README / BOUNTY files for wording that links
+          work to payment (including crypto/fiat bounties and "paid via GitHub
+          Sponsors"), plus FUNDING.yml donation-only signals (tier C)
 
 Every result carries a tier (A strongest, C weakest), the reason it matched, the
 matching snippet, and the payout channel, so you can judge it yourself.
@@ -29,6 +30,8 @@ LOOKBACK_DAYS = int(os.environ.get("DISCOVERY_LOOKBACK_DAYS", "7"))
 MIN_STARS = int(os.environ.get("MIN_STARS", "5"))
 MAX_IDLE_DAYS = int(os.environ.get("MAX_IDLE_DAYS", "60"))
 MAX_FILE_CHECKS = int(os.environ.get("MAX_FILE_CHECKS", "25"))   # keeps API use bounded
+MAX_BOUNTY_CHECKS = 8    # reserve slots so BOUNTY.md isn't crowded out
+MAX_FUNDING_CHECKS = 5   # reserve a few slots so tier C isn't crowded out
 NEW_REPO_DAYS = 90
 
 # Repos that track, farm or broker bounties rather than pay them
@@ -48,7 +51,6 @@ ISSUE_QUERIES = [
     'is:issue is:open label:"💎 Bounty" created:>{since}',
     'is:issue is:open label:paid created:>{since}',
     'is:issue is:open label:reward created:>{since}',
-    'is:issue is:open label:drips-wave created:>{since}',
     'is:issue is:open "GitHub Sponsors" contributors paid created:>{since}',
     'is:issue is:open "$" bounty in:title,body created:>{since}',
     'is:issue is:open label:algora created:>{since}',
@@ -65,6 +67,15 @@ FILE_QUERIES = [
     'filename:README.md "contributors are paid"',
     'filename:README.md "we pay contributors"',
     'filename:README.md "paid via GitHub Sponsors"',
+    'filename:BOUNTY.md "bug bounty" crypto',
+    'filename:BOUNTY.md "bug bounty" USDC',
+    'filename:BOUNTY.md "bug bounty" ETH',
+    'filename:BOUNTY.md "bug bounty" SOL',
+    'filename:BOUNTY.md "bug bounty" ACH',
+    'filename:BOUNTY.md "bug bounty" wire',
+    'filename:BOUNTY.md "bug bounty" EUR',
+    'filename:BOUNTY.md "bug bounty" GBP',
+    'filename:FUNDING.yml github',
 ]
 
 TIER_ORDER = {"A": 0, "B": 1, "C": 2}
@@ -100,6 +111,8 @@ def issue_candidates(state):
             repo = _repo_of(item)
             if META_REPO.search(repo.split("/")[-1]):
                 continue
+            if signals.DRIPS_MENTION.search(repo):
+                continue
             if _blocked(f"{item.get('title', '')} {item.get('body', '') or ''}"):
                 continue
             sig = signals.classify_issue(item)
@@ -133,19 +146,52 @@ def _file_source_url(repo_full, repo_meta, path, file_meta, line=None):
     return base
 
 
+def _is_bounty_file(path):
+    base = os.path.basename(path).lower()
+    return base.endswith(".md") and "bounty" in base
+
+
 def file_candidates(state):
     """Search code for payment wording, then confirm by reading the file."""
-    repos = {}
+    repos, bounty_repos, funding_repos = {}, set(), set()
     for q in FILE_QUERIES:
         data = github.get("https://api.github.com/search/code", params={"q": q, "per_page": 15})
         time.sleep(7)   # code search is limited to about 10 requests/minute
         for it in (data or {}).get("items", []):
-            repos.setdefault(it["repository"]["full_name"], it["path"])
+            full = it["repository"]["full_name"]
+            paths = repos.setdefault(full, [])
+            if it["path"] not in paths:
+                paths.append(it["path"])
+            if os.path.basename(it["path"]).lower() == "funding.yml":
+                funding_repos.add(full)
+            if _is_bounty_file(it["path"]):
+                bounty_repos.add(full)
+
+    other_order = [full for full in repos
+                   if full not in bounty_repos and full not in funding_repos]
+    bounty_order = [full for full in repos
+                    if full in bounty_repos and full not in funding_repos]
+    funding_order = [full for full in repos if full in funding_repos]
+    bounty_take = bounty_order[:MAX_BOUNTY_CHECKS]
+    funding_take = funding_order[:MAX_FUNDING_CHECKS]
+    other_slots = max(0, MAX_FILE_CHECKS - len(bounty_take) - len(funding_take))
+    queue = other_order[:other_slots] + bounty_take + funding_take
+    if len(queue) < MAX_FILE_CHECKS:
+        for group in (other_order, bounty_order, funding_order):
+            for full in group:
+                if full not in queue:
+                    queue.append(full)
+                if len(queue) >= MAX_FILE_CHECKS:
+                    break
+            if len(queue) >= MAX_FILE_CHECKS:
+                break
 
     out, checked = [], 0
-    for full, path in repos.items():
+    for full in queue:
+        paths = repos[full]
         key = f"repo:{full}"
-        if state.seen("discovery", key) or META_REPO.search(full.split("/")[-1]):
+        if (state.seen("discovery", key) or META_REPO.search(full.split("/")[-1])
+                or signals.DRIPS_MENTION.search(full)):
             continue
         if checked >= MAX_FILE_CHECKS:
             break
@@ -160,26 +206,33 @@ def file_candidates(state):
         if datetime.now(timezone.utc) - pushed > timedelta(days=MAX_IDLE_DAYS):
             continue
 
-        f = github.get(f"https://api.github.com/repos/{full}/contents/{path}")
-        text = _decode(f) if f else ""
-        if _blocked(text[:4000]):
-            continue
-        sig = signals.classify_text(text)
-        if not sig:
-            continue
+        for path in paths:
+            f = github.get(f"https://api.github.com/repos/{full}/contents/{path}")
+            text = _decode(f) if f else ""
+            if _blocked(text[:4000]) or signals.DRIPS_MENTION.search(f"{path}\n{text}"):
+                continue
+            if os.path.basename(path).lower() == "funding.yml":
+                sig = signals.classify_funding_file(text)
+            elif _is_bounty_file(path):
+                sig = signals.classify_bounty_file(text)
+            else:
+                sig = signals.classify_text(text)
+            if not sig:
+                continue
 
-        created = datetime.fromisoformat(repo["created_at"].replace("Z", "+00:00"))
-        line = sig.get("line")
-        out.append({
-            "key": key, "kind": "repo",
-            "url": _file_source_url(full, repo, path, f, line),
-            "repo": full,
-            "title": (repo.get("description") or "")[:100],
-            "stars": repo["stargazers_count"],
-            "age_days": (datetime.now(timezone.utc) - created).days,
-            "file": path, "line": line, **sig,
-        })
-        time.sleep(0.5)
+            created = datetime.fromisoformat(repo["created_at"].replace("Z", "+00:00"))
+            line = sig.get("line")
+            out.append({
+                "key": key, "kind": "repo",
+                "url": _file_source_url(full, repo, path, f, line),
+                "repo": full,
+                "title": (repo.get("description") or "")[:100],
+                "stars": repo["stargazers_count"],
+                "age_days": (datetime.now(timezone.utc) - created).days,
+                "file": path, "line": line, **sig,
+            })
+            time.sleep(0.5)
+            break
     return out
 
 
@@ -240,6 +293,8 @@ def format_message(entries, hidden=0):
         lines.append(f"    why: {e(it['reason'])}")
         if it.get("snippet"):
             lines.append(f"    “{e(it['snippet'][:220])}”")
+        if it.get("submit"):
+            lines.append(f"    submit: {e(it['submit'])}")
         lines.append(f"    {e(signals.channel_line(it['platforms']))}")
         lines.append("")
     if hidden > 0:

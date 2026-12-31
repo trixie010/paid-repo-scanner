@@ -1,9 +1,11 @@
 """Signal detection: how strongly does some text suggest contributors get paid?
 
 Tiers, strongest first:
-  A  a direct claim, or money/points attached to an issue
-  B  a named payout platform, or sponsor wording next to contributor wording
-  C  a funding file only (donations, not payouts)
+  A  a strong, direct claim that the project pays for work, or a concrete
+     bounty/payment tied to an issue
+  B  a weaker lead: a named payout platform, an unconfirmed/proposed amount,
+     or a work-linked dollar/points signal without an explicit payer
+  C  a funding file only (accepts donations, not proof of payouts)
 
 Everything here is pattern matching, so it is a hint and never proof. Each match
 returns the snippet (and, for files, the 1-based line number) that triggered it
@@ -14,9 +16,9 @@ import re
 
 # ---------------------------------------------------------------- platforms
 # name -> (regex, needs_kyc). KYC flag is only set where I have seen it stated.
+# Drips is intentionally not recognized or tracked.
 PLATFORMS = {
     "GitHub Sponsors": (re.compile(r"github\.com/sponsors|github sponsors", re.I), False),
-    "Drips": (re.compile(r"drips\.network|drips wave|\bdrips-wave\b|stellar wave", re.I), True),
     "Algora": (re.compile(r"algora\.io|\balgora\b", re.I), False),
     "Opire": (re.compile(r"opire\.dev|\bopire\b", re.I), False),
     "Polar": (re.compile(r"polar\.sh", re.I), False),
@@ -26,11 +28,17 @@ PLATFORMS = {
     "IssueHunt": (re.compile(r"issuehunt", re.I), False),
 }
 
+# Drips remains explicitly excluded even if some text still mentions it.
+DRIPS_MENTION = re.compile(
+    r"drips\.network|\bdrips(?:[\s_-]+wave)?\b|\bstellar[\s_-]+wave\b",
+    re.I,
+)
+
 # These platforms are specifically for attaching money to issues/work. A bare
 # link to one of them is a reasonable lead; sponsorship/donation platforms
 # (GitHub Sponsors, Open Collective, Gitcoin, Polar) need explicit payment-for-
 # work wording, otherwise every "donate/support us" page becomes a false hit.
-WORK_PLATFORMS = {"Drips", "Algora", "Opire", "Bountysource", "IssueHunt"}
+WORK_PLATFORMS = {"Algora", "Opire", "Bountysource", "IssueHunt"}
 
 # ------------------------------------------------------------ text patterns
 # Words that mean "someone did work on the project"
@@ -41,7 +49,8 @@ CONTRIB = (
 
 CONTRIB_WORK = (
     r"(?:contribut\w*|pull\s+requests?|\bPRs?\b|patch(?:es)?|fix(?:es|ed)?|"
-    r"bugs?|issues?|tasks?|work|documentation|docs|features?|code)"
+    r"bugs?|issues?|tasks?|work|documentation|docs|features?|code|"
+    r"bount(?:y|ies)|rewards?|payouts?|security\s+researchers?|researchers?|findings?)"
 )
 
 # Wording that describes payment for work. A bare amount or platform mention is
@@ -135,7 +144,7 @@ PROJECT_PAYS = [
         r"\b(?:bount(?:y|ies)|rewards?|payouts?)\s+"
         r"(?:(?:are|is|will be)\s+)?(?:(?:paid|made|sent|issued|given|go|goes)\s+)?"
         r"(?:via|through|using|from|by)\s+(?:github sponsors|opencollective|open collective|"
-        r"algora|opire|polar|drips|gitcoin|paypal|stripe|usdc|crypto)\b",
+        r"algora|opire|polar|gitcoin|paypal|stripe|usdc|crypto)\b",
         re.I,
     ),
     # "merged PRs earn a share of the pool", "contributors earn money"
@@ -163,6 +172,29 @@ PROJECT_PAYS = [
         r"|\b(?:monthly|weekly)\s+payouts?\b|\bpaid\s+(?:automatically|monthly|weekly|on\s+merge)\b",
         re.I,
     ),
+    # "the protocol/project pays security researchers", "we reward valid findings"
+    re.compile(
+        r"\b(?:this\s+(?:project|protocol|repo|repository|program)|"
+        r"the\s+(?:project|protocol|repo|repository|program|team|company)|"
+        r"our\s+(?:project|protocol|team|program))\s+"
+        r"(?:(?:will|also|currently|regularly)\s+)?"
+        r"(?:pay|pays|reward|rewards|compensate|compensates|offer|offers|provide|provides)\b"
+        r"[^.\n]{0,80}?\b(?:contributors?|developers?|researchers?|hackers?|whitehats?|"
+        r"bug\s+(?:reports?|bount(?:y|ies)|hunters?)|vulnerabilit(?:y|ies)|findings?|"
+        r"bount(?:y|ies)|rewards?|payouts?|issues?|pull\s+requests?|\bPRs?\b)\b",
+        re.I,
+    ),
+    # "rewards are paid in USDC/ETH/EUR/GBP", "bounties paid via ACH or wire"
+    re.compile(
+        r"\b(?:bount(?:y|ies)|rewards?|payouts?|compensation|prizes?)\s+"
+        r"(?:(?:are|is|will\s+be|get|gets|may\s+be)\s+)?"
+        r"(?:(?:paid|made|sent|issued|given|distributed|disbursed|denominated|payable)\s+)?"
+        r"(?:in|using|via|through|with|by)\s+"
+        r"(?:ach(?:\s+transfer)?|wire(?:\s+transfer)?|bank\s+transfer|sepa(?:\s+transfer)?|"
+        r"usd|usdc|usdt|dai|eur|gbp|euros?|pounds?|sterling|eth|weth|sol|bnb|matic|"
+        r"btc|wbtc|avax|arb|op|crypto|tokens?|paypal|stripe)\b",
+        re.I,
+    ),
 ]
 
 # Sentences where a payment word appears but the project is NOT paying.
@@ -176,6 +208,7 @@ FALSE_POSITIVE = re.compile(
     r"\bno\s+(?:payment|pay|payouts?|bount\w*|reward\w*|compensat\w*|remunerat\w*|stipend\w*)\b|"
     r"\b(?:don'?t|doesn'?t|won'?t|can'?t|cannot|isn'?t|aren'?t)\b[^.\n]{0,60}\b(?:pay|paid|payment|payout|bount\w*|reward\w*|compensat\w*|remunerat\w*)\b|"
     r"\bwithout\s+(?:payment|pay|compensation)\b|"
+    r"\b(?:zero|no|non)[- ]?bount(?:y|ies)\b|"
     r"legal (?:issues|liabilit|responsib)|not (?:automatically|guaranteed)|"
     r"paid adoption|\brewards?\.md\b|\bpaid contribution schemes?\b(?!\s*[\w]+\s+are)|"
     r"\b(?:reward|pay|compensat)\w*\b[^.\n]{0,60}\bwith\s+(?:points?|credits?|badges?|xp|levels?)\b|"
@@ -186,10 +219,23 @@ FALSE_POSITIVE = re.compile(
     re.I,
 )
 
-# "Earn $50", "$200 per merged PR": a dollar amount near contribution words
+# Amounts in fiat or crypto. Includes USD via ACH/wire, EUR/GBP and common
+# web3 payout tokens.
+MONEY_TOKEN = (
+    r"(?:\$\s?\d[\d,]*(?:\.\d+)?[kKmM]?|"
+    r"[€£]\s?\d[\d,]*(?:\.\d+)?[kKmM]?|"
+    r"\b(?:usd|usdc|usdt|dai|eur|gbp|eth|weth|sol|bnb|matic|btc|wbtc|avax|arb|op)"
+    r"\s?\d[\d,]*(?:\.\d+)?[kKmM]?\b|"
+    r"\b\d[\d,]*(?:\.\d+)?[kKmM]?\s?"
+    r"(?:usd|usdc|usdt|dai|dollars?|eur|gbp|euros?|pounds?|sterling|"
+    r"eth|weth|sol|bnb|matic|btc|wbtc|avax|arb|op)\b)"
+)
+
+# "Earn $50", "$200 per merged PR": an amount near contribution words
 MONEY_NEAR = re.compile(
-    rf"(?:{CONTRIB}[^.\n]{{0,60}}?\$\s?\d|\$\s?\d[\d,]*[^.\n]{{0,60}}?{CONTRIB}"
-    rf"|earn(?:s|ed)?\s+\$\s?\d)",
+    rf"(?:{CONTRIB}[^.\n]{{0,60}}?{MONEY_TOKEN}"
+    rf"|{MONEY_TOKEN}[^.\n]{{0,60}}?{CONTRIB}"
+    rf"|earn(?:s|ed)?\s+{MONEY_TOKEN})",
     re.I,
 )
 
@@ -224,10 +270,76 @@ AMOUNT_FALSE = re.compile(
 POINTS_LABEL = re.compile(r"\b\d+\s*[- ]?points?\b", re.I)
 # Only labels that unambiguously mean "money is attached". Bare "paid" and
 # "reward" are deliberately excluded: they mean paid-plan features and in-game
-# rewards in many repos.
-STRONG_LABEL = re.compile(r"bount(?:y|ies)|drips-?wave|stellar wave|💎|💰|\bfunded\b|\bcash\b", re.I)
+# rewards in many repos. Proposed/requested variants are checked separately
+# and stay weak.
+STRONG_LABEL = re.compile(r"bount(?:y|ies)|💎|💰|\bfunded\b|\bcash\b", re.I)
 WEAK_LABEL = re.compile(r"^(?:paid|reward|rewards?)$", re.I)
-MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:usd|usdc|dollars)\b", re.I)
+MONEY = re.compile(MONEY_TOKEN, re.I)
+ZERO_BOUNTY = re.compile(r"\b(?:zero|no|non)[- ]?bount(?:y|ies)\b", re.I)
+ZERO_MONEY = re.compile(r"(?:[€£$]\s?0|(?:\b0)\s*(?:usd|usdc|dollars|eur|gbp))(?:\.0+)?(?![\d.])", re.I)
+
+# Third-party submission platforms the user does not want discovery to surface.
+EXCLUDED_SUBMISSION = re.compile(
+    r"\b(?:cantina|immunefi|hackenproof|intigriti|yeswehack|yes\s+we\s+hack)\b",
+    re.I,
+)
+THIRD_PARTY_HOSTS = re.compile(
+    r"(?:cantina\.(?:xyz|sh)|immunefi\.com|hackenproof\.com|intigriti\.(?:com|me)|"
+    r"yeswehack\.com|hackerone\.com|bugcrowd\.com|openbugbounty\.org|huntr\.(?:dev|com))",
+    re.I,
+)
+REWARD_CONTEXT = re.compile(
+    r"\b(?:bount(?:y|ies)|rewards?|payouts?|prizes?|severity|"
+    r"vulnerabilit(?:y|ies)|findings?|impacts?|up\s+to|tier|compensation)\b|"
+    r"\b(?:critical|high|medium|low)\b\s*(?::|\||[-–—])",
+    re.I,
+)
+EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+URL_RE = re.compile(r"https?://[^\s<>()\[\]\"']+", re.I)
+IGNORE_EMAIL = re.compile(r"(?:@(?:example\.(?:com|org|net)|github\.com)\b|^noreply@)", re.I)
+GITHUB_ADVISORY_RE = re.compile(
+    r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/security(?:/advisories(?:/new)?)?\b|"
+    r"github\s+security\s+advisor(?:y|ies)|security\s+advisor(?:y|ies)|"
+    r"private\s+vulnerability\s+reporting|report\s+a\s+vulnerability",
+    re.I,
+)
+GITHUB_SECURITY_POLICY_RE = re.compile(
+    r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:blob|tree)/[^/\s]+/SECURITY\.md\b",
+    re.I,
+)
+SELF_HOSTED_PHRASE = re.compile(
+    r"\bself[- ]hosted\b|"
+    r"\bour\s+own\s+(?:bug\s+bounty|security|disclosure|vulnerability|submission)\s+"
+    r"(?:program|programme|portal|page|form|site|website)\b|"
+    r"\b(?:submit|report|send)\s+(?:reports?|findings?|vulnerabilit(?:y|ies)|bugs?)?\s*"
+    r"(?:through|via|on|at|to)?\s*(?:our|this)\s+"
+    r"(?:website|site|portal|form|page|program|programme|repo|repository)\b",
+    re.I,
+)
+
+# Wording that makes a bounty/payment claim tentative rather than strong.
+UNCONFIRMED_CLAIM = re.compile(
+    r"(?:\b(?:proposal|proposed|draft|tentative|unfunded|tbd|"
+    r"(?:bounty|reward|payout|payment)\s+request|"
+    r"request(?:ing|ed)?\s+(?:a\s+)?(?:bounty|reward|payout|payment)|"
+    r"seeking\s+(?:a\s+)?(?:bounty|funding)|"
+    r"pending\s+(?:approval|funding|confirmation)|"
+    r"not\s+(?:yet\s+)?(?:funded|approved)|"
+    r"is\s+there\s+(?:a|any)\s+(?:bounty|reward|payout|payment)|"
+    r"any\s+(?:bounty|reward|payout|payment)|"
+    r"(?:would|could)\s+you\s+(?:consider|offer|accept|fund|sponsor|pay|be\s+(?:open|willing)\s+to)\b"
+    r"[^.\n]{0,80}\b(?:bounty|reward|payout|payment|funding)\b|"
+    r"(?:do|does)\s+(?:you|the\s+(?:project|team|maintainers?))\s+"
+    r"(?:offer|have|pay|fund|sponsor)\b[^.\n]{0,60}\b(?:bounty|reward|payout|payment))\b"
+    r"|\$\s?0(?:\.0+)?(?![\d.])|\b0\s*(?:usd|usdc|dollars)\b)",
+    re.I,
+)
+# Qualifiers inside a bounty/payment/points label, e.g. "bounty:proposed".
+UNCONFIRMED_LABEL = re.compile(
+    r"\b(?:proposal|proposed|request|requested|draft|pending|tentative|"
+    r"unfunded|idea|discussion)\b",
+    re.I,
+)
 
 
 def detect_platforms(text):
@@ -325,14 +437,19 @@ def classify_text(text):
     donation/sponsorship requests). Returns dict(tier, reason, snippet,
     platforms[, line]) or None.
     """
-    if not text:
+    if not text or DRIPS_MENTION.search(text):
         return None
     platforms = detect_platforms(text)
+    weak_claim = None
 
     for sent, line_no in iter_sentences(text):
         if FALSE_POSITIVE.search(sent) or DONATION_ONLY.search(sent):
             continue
         if any(rx.search(sent) for rx in PROJECT_PAYS):
+            if UNCONFIRMED_CLAIM.search(sent):
+                if weak_claim is None:
+                    weak_claim = (sent, line_no)
+                continue
             return {"tier": "A", "reason": "project says it pays contributors",
                     "snippet": snippet(sent), "platforms": platforms, "line": line_no}
 
@@ -342,7 +459,10 @@ def classify_text(text):
         if FALSE_POSITIVE.search(sent) or DONATION_ONLY.search(sent) or AMOUNT_FALSE.search(sent):
             continue
         if MONEY_NEAR.search(sent):
-            return {"tier": "B", "reason": "dollar amount near contribution wording",
+            why = ("unconfirmed/proposed dollar amount near contribution wording"
+                   if UNCONFIRMED_CLAIM.search(sent)
+                   else "dollar amount near contribution wording")
+            return {"tier": "B", "reason": why,
                     "snippet": snippet(sent), "platforms": platforms, "line": line_no}
 
     evidence = _platform_evidence(text, platforms)
@@ -351,6 +471,11 @@ def classify_text(text):
         names = ", ".join(n for n, _ in platforms)
         return {"tier": "B", "reason": f"names payout platform: {names}",
                 "snippet": snip, "platforms": platforms, "line": line_no}
+
+    if weak_claim:
+        sent, line_no = weak_claim
+        return {"tier": "B", "reason": "proposed/unconfirmed payment wording",
+                "snippet": snippet(sent), "platforms": platforms, "line": line_no}
     return None
 
 
@@ -374,41 +499,57 @@ def _find_issue_money(title, body):
     return None
 
 
+def _label_is_unconfirmed(label):
+    """True for a bounty/payment/points label qualified as tentative."""
+    return bool(
+        (STRONG_LABEL.search(label) or POINTS_LABEL.search(label)
+         or WEAK_LABEL.match(label.strip()))
+        and UNCONFIRMED_LABEL.search(label)
+    )
+
+
 def classify_issue(item):
     """Classify a GitHub issue dict from the search API.
 
     Returns dict(tier, reason, snippet, platforms) or None.
     A bare "paid" or "reward" label is not enough on its own: those labels mean
-    paid-plan features or in-game rewards in many repos. They only count when
-    backed by a payment-context dollar amount or a valid payout platform.
+    paid-plan features or in-game rewards in many repos. Proposed/draft bounties
+    are weaker leads (B), not strong payment claims (A).
     """
     labels = [l["name"] for l in item.get("labels", [])]
     title = item.get("title", "")
     body = item.get("body", "") or ""
     text = f"{title}\n{body}"
     label_blob = " | ".join(labels)
-    platforms = detect_platforms(f"{text}\n{label_blob}")
+    combined = f"{text}\n{label_blob}"
+    if (DRIPS_MENTION.search(combined) or ZERO_BOUNTY.search(combined)
+            or EXCLUDED_SUBMISSION.search(combined)):
+        return None
+    if ZERO_MONEY.search(title):
+        return None
+    platforms = detect_platforms(combined)
 
-    strong = next((l for l in labels if POINTS_LABEL.search(l) or STRONG_LABEL.search(l)), None)
-    if strong:
+    uncertain_labels = [l for l in labels if _label_is_unconfirmed(l)]
+    uncertain = bool(uncertain_labels or UNCONFIRMED_CLAIM.search(text))
+    strong = next((l for l in labels if STRONG_LABEL.search(l)), None)
+    if strong and not uncertain:
         return {"tier": "A", "reason": f"label: {strong}", "snippet": "", "platforms": platforms}
 
     money = _find_issue_money(title, body)
     platform_ev = _platform_evidence(text, platforms)
 
     weak = next((l for l in labels if WEAK_LABEL.match(l.strip())), None)
-    if weak and (money or platform_ev):
-        if money:
-            why = f"amount: {money[0].group(0)}"
-        else:
-            why = "named payout platform"
-        return {"tier": "A", "reason": f"label: {weak} + {why}",
-                "snippet": "", "platforms": platforms}
-
     if money:
         m, sent, _line, pay_context = money
-        return {"tier": "A" if pay_context else "B",
-                "reason": f"amount: {m.group(0)}",
+        if pay_context and not uncertain:
+            reason = f"amount: {m.group(0)}"
+            if weak:
+                reason = f"label: {weak} + {reason}"
+            return {"tier": "A", "reason": reason,
+                    "snippet": snippet(sent), "platforms": platforms}
+        reason = (f"unconfirmed/proposed amount: {m.group(0)}"
+                  if uncertain else f"amount: {m.group(0)} (no explicit payer)")
+        return {"tier": "B", "reason": reason,
                 "snippet": snippet(sent), "platforms": platforms}
 
     if platform_ev:
@@ -416,18 +557,143 @@ def classify_issue(item):
         names = ", ".join(n for n, _ in platforms)
         return {"tier": "B", "reason": f"names payout platform: {names}",
                 "snippet": snip, "platforms": platforms}
+
+    points = next((l for l in labels if POINTS_LABEL.search(l)), None)
+    if uncertain_labels and strong:
+        return {"tier": "B", "reason": f"proposed/unconfirmed label: {uncertain_labels[0]}",
+                "snippet": "", "platforms": platforms}
+    if points:
+        why = "proposed/unconfirmed points label" if uncertain else "points label"
+        return {"tier": "B", "reason": f"{why}: {points}",
+                "snippet": "", "platforms": platforms}
+
+    if weak:
+        return None
+    if strong and uncertain:
+        return {"tier": "B", "reason": "proposed/unconfirmed payment wording",
+                "snippet": "", "platforms": platforms}
     return None
 
 
 def classify_funding_file(text):
     """A FUNDING.yml only proves donations are accepted."""
-    if not text or not re.search(r"^\s*\w+\s*:", text, re.M):
+    if not text or DRIPS_MENTION.search(text):
+        return None
+    line_no = next(
+        (i for i, line in enumerate(text.splitlines(), 1)
+         if re.match(r"^\s*\w+\s*:", line)),
+        None,
+    )
+    if line_no is None:
         return None
     platforms = detect_platforms(text)
-    if re.search(r"^\s*github\s*:", text, re.M | re.I) and not platforms:
-        platforms = [("GitHub Sponsors", False)]
+    names = {n for n, _ in platforms}
+    for key, name in (("github", "GitHub Sponsors"),
+                      ("open_collective", "Open Collective"),
+                      ("issuehunt", "IssueHunt")):
+        if (re.search(rf"^\s*{key}\s*:", text, re.M | re.I)
+                and name not in names):
+            platforms.append((name, False))
+            names.add(name)
     return {"tier": "C", "reason": "FUNDING.yml (accepts donations, not proof of payouts)",
-            "snippet": "", "platforms": platforms}
+            "snippet": "", "platforms": platforms, "line": line_no}
+
+
+def extract_submission(text):
+    """Return the acceptable submission route stated by a bounty document."""
+    text = text or ""
+    if GITHUB_ADVISORY_RE.search(text):
+        return "GitHub Security Advisory"
+
+    for line in text.splitlines():
+        if not EMAIL_RE.search(line):
+            continue
+        if not re.search(r"security|report|submit|vulnerab|disclosure|contact|email", line, re.I):
+            continue
+        for email in EMAIL_RE.findall(line):
+            if not IGNORE_EMAIL.search(email):
+                return f"email: {email}"
+    for email in EMAIL_RE.findall(text):
+        if not IGNORE_EMAIL.search(email):
+            return f"email: {email}"
+
+    for line in text.splitlines():
+        urls = URL_RE.findall(line)
+        if not urls:
+            continue
+        if not re.search(r"\b(?:submit|report|send|disclose|contact|bounty|security|vulnerab)\b",
+                         line, re.I):
+            continue
+        for url in urls:
+            url = url.rstrip(".,;:)]}")
+            if THIRD_PARTY_HOSTS.search(url):
+                continue
+            if GITHUB_SECURITY_POLICY_RE.search(url):
+                return f"security policy: {url}"
+            if re.search(r"github\.com/", url, re.I) and not re.search(r"/security\b", url, re.I):
+                continue
+            if (re.search(r"\b(?:submit|report|send)\b", line, re.I)
+                    or re.search(r"(?:^|/)(?:bounty|bounties|security|vulnerab\w*|"
+                                 r"report\w*|submit\w*|disclosure|contact)(?:[/?#.]|$)", url, re.I)):
+                return f"self-hosted: {url}"
+    for url in URL_RE.findall(text):
+        url = url.rstrip(".,;:)]}")
+        if THIRD_PARTY_HOSTS.search(url):
+            continue
+        if GITHUB_SECURITY_POLICY_RE.search(url):
+            return f"security policy: {url}"
+        if re.search(r"github\.com/", url, re.I):
+            continue
+        if re.search(r"(?:^|/)(?:bounty|bounties|security|vulnerab\w*|"
+                     r"submit\w*|report\w*|disclosure)(?:[/?#.]|$)", url, re.I):
+            return f"self-hosted: {url}"
+    if SELF_HOSTED_PHRASE.search(text):
+        return "self-hosted program"
+    return None
+
+
+def classify_bounty_file(text):
+    """Classify BOUNTY.md-style docs, including crypto/fiat reward tables.
+
+    Requires an acceptable submission route (GitHub Security Advisory, email or
+    a self-hosted program). Third-party bounty platforms the user does not want
+    are rejected.
+    """
+    if not text or DRIPS_MENTION.search(text) or EXCLUDED_SUBMISSION.search(text):
+        return None
+    submit = extract_submission(text)
+    if not submit:
+        return None
+    platforms = detect_platforms(text)
+
+    weak_claim = None
+    for sent, line_no in iter_sentences(text, min_len=1, max_len=500):
+        if (FALSE_POSITIVE.search(sent) or DONATION_ONLY.search(sent)
+                or AMOUNT_FALSE.search(sent) or not REWARD_CONTEXT.search(sent)):
+            continue
+        m = MONEY.search(sent)
+        if not m:
+            continue
+        if UNCONFIRMED_CLAIM.search(sent):
+            if weak_claim is None:
+                weak_claim = (sent, line_no)
+            continue
+        return {"tier": "A", "reason": f"bug bounty reward amount: {m.group(0)}",
+                "snippet": snippet(sent), "platforms": platforms,
+                "line": line_no, "submit": submit}
+
+    sig = classify_text(text)
+    if sig:
+        sig = dict(sig)
+        sig["submit"] = submit
+        if sig["tier"] == "A":
+            return sig
+    if weak_claim:
+        sent, line_no = weak_claim
+        return {"tier": "B", "reason": "unconfirmed/proposed bug bounty reward",
+                "snippet": snippet(sent), "platforms": platforms,
+                "line": line_no, "submit": submit}
+    return sig
 
 
 def channel_line(platforms):

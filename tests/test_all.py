@@ -118,28 +118,92 @@ r = signals.classify_text("Earn $50 for each fixed issue.")
 assert r["tier"] == "B", "dollar-only README text must be weaker than an explicit claim"
 ok("signals: dollar-only README text is tier B, not A")
 
+r = signals.classify_text("We offer a proposed bounty for documentation updates.")
+assert r and r["tier"] == "B", f"proposed payment wording must not be tier A: {r}"
+ok("signals: proposed payment wording is tier B, not A")
+
 r = signals.classify_text("Payments go through https://github.com/sponsors/acme for merged work")
 assert ("GitHub Sponsors", False) in r["platforms"]
-r = signals.classify_text("Join the Stellar Wave on drips.network")
-assert ("Drips", True) in r["platforms"]
-assert "KYC" in signals.channel_line(r["platforms"]) and "channel: unknown" == signals.channel_line([])
-ok("signals: platforms detected, KYC flagged for Drips, unknown channel handled")
+assert signals.detect_platforms("drips.network algora.io") == [("Algora", False)]
+assert signals.classify_text("Join the Stellar Wave on drips.network") is None
+assert not any("drips" in q.lower() or "stellar" in q.lower()
+               for q in discovery.ISSUE_QUERIES + discovery.FILE_QUERIES)
+assert "channel: unknown" == signals.channel_line([])
+ok("signals: platforms detected, Drips excluded from platforms/queries, unknown channel handled")
 
-assert signals.classify_funding_file("github: [alice]\n")["tier"] == "C"
+r = signals.classify_funding_file("github: [alice]\nopen_collective: proj\n")
+assert r["tier"] == "C" and r["line"] == 1
+assert ("Open Collective", False) in r["platforms"]
 assert signals.classify_funding_file("") is None
 ok("signals: FUNDING.yml is tier C only")
 
+# ---- BOUNTY.md: crypto/fiat rewards + acceptable submission route
+BOUNTY_CRYPTO = (
+    "# Bug Bounty\n"
+    "We pay bug bounties in USDC for valid vulnerabilities.\n"
+    "Critical: 50,000 USDC\n"
+    "Report a vulnerability through GitHub Security Advisories.\n"
+)
+r = signals.classify_bounty_file(BOUNTY_CRYPTO)
+assert r and r["tier"] == "A" and r["line"] == 3, r
+assert r["snippet"] == "Critical: 50,000 USDC" and r["submit"] == "GitHub Security Advisory", r
+for text, want_amt, want_sub in [
+    ("# Bug Bounty\nBug bounties pay in ETH.\nCritical: 10 ETH\nEmail security@acme.xyz to report.\n",
+     "10 ETH", "email: security@acme.xyz"),
+    ("# Bug Bounty\nRewards are paid in EUR via SEPA.\nCritical: €5,000\nEmail security@acme.xyz.\n",
+     "€5,000", "email: security@acme.xyz"),
+    ("# Bug Bounty\nBug bounties are paid in GBP by wire transfer.\nCritical: £4,000\n"
+     "Submit reports at https://acme.xyz/security\n",
+     "£4,000", "self-hosted: https://acme.xyz/security"),
+    ("# Bug Bounty\nBug bounties are paid in USD via ACH or wire transfer.\nCritical: $10,000\n"
+     "Submit via our self-hosted bug bounty portal.\n",
+     "$10,000", "self-hosted program"),
+]:
+    r = signals.classify_bounty_file(text)
+    assert r and r["tier"] == "A" and want_amt in r["snippet"] and r["submit"] == want_sub, (text, r)
+for bad in ("cantina", "immunefi", "hackenproof", "intigriti", "yeswehack"):
+    text = f"# Bug Bounty\nWe pay 50,000 USDC.\nSubmit through {bad}.\n"
+    assert signals.classify_bounty_file(text) is None, f"{bad} must be excluded"
+    text2 = f"# Bug Bounty\nWe pay 50,000 USDC.\nSubmit via {bad}, or email security@acme.xyz.\n"
+    assert signals.classify_bounty_file(text2) is None, f"{bad} mention must be excluded"
+assert signals.classify_bounty_file("# Bug Bounty\nWe pay 50,000 USDC.\n") is None, "unknown route rejected"
+assert signals.extract_submission(
+    "See https://github.com/acme/proto/blob/main/SECURITY.md for reporting."
+).startswith("security policy: https://github.com/acme/proto/blob/main/SECURITY.md")
+for phrase in ("Bounties are paid in EUR via SEPA.",
+               "Rewards are paid in ETH for valid findings.",
+               "Bug bounties are paid in USD via ACH or wire."):
+    r = signals.classify_text(phrase)
+    assert r and r["tier"] == "A", (phrase, r)
+ok("signals: BOUNTY.md crypto/USD-wire/EUR/GBP + submission routes, excluded platforms dropped")
+
 def mk_issue(labels=(), title="t", body=""):
     return {"title": title, "body": body, "labels": [{"name": l} for l in labels]}
-assert signals.classify_issue(mk_issue(["200 points", "Stellar Wave"]))["tier"] == "A"
+assert signals.classify_issue(mk_issue(["200 points", "Stellar Wave"])) is None, "Drips excluded"
+assert signals.classify_issue(mk_issue(["drips-wave"], body="Bounty via drips.network")) is None, "Drips excluded"
 assert signals.classify_issue(mk_issue(["bounty"]))["tier"] == "A"
 assert signals.classify_issue(mk_issue(["paid"], "Button field")) is None, "bare 'paid' label is a product tier"
 assert signals.classify_issue(mk_issue(["reward"], "It pays coins")) is None, "bare 'reward' label is in-game"
 assert signals.classify_issue(mk_issue(["paid"], body="Reward: $150"))["tier"] == "A"
 assert signals.classify_issue(mk_issue(body="Reward: $150"))["tier"] == "A"
+assert signals.classify_issue(mk_issue(body="Bounty: 500 USDC for a critical fix"))["tier"] == "A"
 assert signals.classify_issue(mk_issue(body="see https://algora.io/x"))["tier"] == "B"
+assert signals.classify_issue(mk_issue(labels=["paid"], body="see https://algora.io/x"))["tier"] == "B", \
+    "a weak label plus a platform mention stays tier B"
+assert signals.classify_issue(mk_issue(labels=["200 points"]))["tier"] == "B", \
+    "a points label alone is a weak lead, not a payment claim"
+proposal_issue = mk_issue(["bounty:proposed"], title="[Bounty Proposal] docs — $75",
+                          body="Content bounty proposal — $75")
+r = signals.classify_issue(proposal_issue)
+assert r and r["tier"] == "B", f"proposed bounty amount must be tier B, not A: {r}"
+question_issue = mk_issue([], title="Dependency optimizer bug",
+                          body="Would you consider a US$100 PayPal bounty under your program for a focused fix?")
+r = signals.classify_issue(question_issue)
+assert r and r["tier"] == "B", f"asked-about bounty must be tier B, not A: {r}"
+assert signals.classify_issue(mk_issue(labels=["bounty"], title="[Bounty][$0] README", body="")) is None
+assert signals.classify_issue(mk_issue(labels=["zero-bounty"], title="[Zero-Bounty] task", body="")) is None
 assert signals.classify_issue(mk_issue(labels=["bug"], body="it crashes")) is None
-ok("signals: issue labels/points/amount -> A, platform link -> B, plain bug -> none")
+ok("signals: confirmed labels/amount -> A; proposals/questions/platforms/points -> B; $0/zero-bounty/plain bug -> none")
 
 # Real false positives from live discovery: donation/support pages, costs and news
 # mentions must not look like paid contributor work.
@@ -182,7 +246,6 @@ ok("signals: real bounty guidelines detected at the actual paying sentence/line"
 PLATFORM_TP = [
     "We use Algora to pay contributors.",
     "Payments go through https://github.com/sponsors/acme for merged work.",
-    "Join the Stellar Wave on drips.network",
 ]
 for t in PLATFORM_TP:
     r = signals.classify_text(t)
@@ -281,9 +344,11 @@ def disc(n, title, repo="acme/app", body="", labels=(), comments=0, **kw):
              repository_url=f"https://api.github.com/repos/{repo}", comments=comments,
              labels=[{"name": l} for l in labels], assignees=[], created_at=iso(0.2)); d.update(kw); return d
 ISS = {
-  "points":   disc(1, "Fix parser", labels=["200 points", "Stellar Wave"]),
+  "bounty":   disc(1, "Fix parser", labels=["bounty"]),
   "money":    disc(2, "Fix crash", body="Reward: $150 on merge"),
   "platform": disc(3, "Add cache", body="Funded via https://algora.io/acme"),
+  "proposal": disc(14, "[Bounty Proposal] docs — $75", body="Content proposal — $75", labels=["bounty:proposed"]),
+  "drips":    disc(15, "Fix parser", labels=["200 points", "Stellar Wave"]),
   "plain":    disc(4, "Typo in docs"),
   "pr":       disc(5, "x", labels=["bounty"], pull_request={}),
   "assigned": disc(6, "x", labels=["bounty"], assignees=[{"login": "a"}]),
@@ -304,22 +369,22 @@ os.environ["SKIP_FILE_SEARCH"] = "1"
 st2 = state_mod.State(os.path.join(TMP, "d_state.json"))
 items = discovery.collect(st2)
 got = {i["url"].rsplit("/", 1)[1]: i["tier"] for i in items}
-assert got == {"1": "A", "2": "A", "3": "B"}, got
-ok("discovery: labels/points/amount kept, plain/PR/assigned/crowded/meta/broker/feed/blocklisted dropped")
-assert items[-1]["tier"] == "B", "tier A must be listed before B"
+assert got == {"1": "A", "2": "A", "3": "B", "14": "B"}, got
+ok("discovery: strong claims kept A, proposals/platforms B, Drips/plain/PR/assigned/crowded/meta/broker/feed/blocklisted dropped")
+assert items[0]["tier"] == "A" and items[-1]["tier"] == "B", "tier A must be listed before B"
 ok("discovery: strongest tier listed first")
 
-st2.mark("discovery", ISS["points"]["html_url"])
+st2.mark("discovery", ISS["bounty"]["html_url"])
 assert "1" not in {i["url"].rsplit("/", 1)[1] for i in discovery.collect(st2)}
 ok("discovery: seen issues are not repeated, dedupe is by issue URL")
 
 entries, shown_keys, hidden = discovery.group(items)
 msg = discovery.format_message(entries, hidden)
 assert "why:" in msg and "channel:" in msg and "Hints, not proof" in msg
-assert "KYC" in msg, "Drips/Stellar Wave issue should carry the KYC note"
+assert "Drips" not in msg and "KYC" not in msg
 assert 'href="https://github.com/acme/app/issues/1"' in msg
 assert 'href="https://github.com/acme/app"' not in msg, "issue alert must link to the issue, not the repo root"
-ok("discovery: alert shows reason, payout channel, KYC note and exact issue link")
+ok("discovery: alert shows reason, payout channel, exact issue link, no Drips/KYC")
 
 
 # ---- grouping: one repo cannot flood the alert, and unseen overflow is kept
@@ -382,6 +447,61 @@ assert "🆕" in m and "GitHub Sponsors" in m and "CONTRIBUTING.md:3" in m
 assert 'href="https://github.com/new/proj/blob/main/CONTRIBUTING.md#L3"' in m
 assert 'href="https://github.com/new/proj"' not in m, "file alert must link to the file, not the repo root"
 ok("discovery: new repos are flagged 🆕 and link to the exact source file and line")
+
+# ---- C: FUNDING.yml is a donation-only signal, not a payment claim
+def fake_funding(url, params=None, headers=None):
+    if url.endswith("/search/code"):
+        return {"items": [{"repository": {"full_name": "fund/proj"}, "path": ".github/FUNDING.yml"}]}
+    if url.endswith("/repos/fund/proj"):
+        return dict(archived=False, fork=False, stargazers_count=25, html_url="https://github.com/fund/proj",
+                    default_branch="main", pushed_at=iso(1), created_at=iso(60), description="A funded project")
+    if url.endswith("/contents/.github/FUNDING.yml"):
+        return {"content": base64.b64encode(b"github: [alice]\nopen_collective: proj\n").decode()}
+    return None
+github.get = fake_funding
+st4 = state_mod.State(os.path.join(TMP, "c_state.json"))
+files_c = discovery.file_candidates(st4)
+assert [f["repo"] for f in files_c] == ["fund/proj"], [f["repo"] for f in files_c]
+assert files_c[0]["tier"] == "C", files_c[0]
+assert files_c[0]["line"] == 1 and files_c[0]["url"].endswith(".github/FUNDING.yml#L1")
+assert ("GitHub Sponsors", False) in files_c[0]["platforms"]
+mc = discovery.format_message(discovery.group(files_c)[0])
+assert "<b>C</b>" in mc and "FUNDING.yml:1" in mc and "accepts donations" in mc
+ok("discovery: FUNDING.yml is classified C (donations only) with exact file/line link")
+
+# ---- BOUNTY.md: crypto/fiat + submission route shown, excluded platforms skipped
+BOUNTY_TEXT = (
+    "# Bug Bounty\n"
+    "We pay bug bounties in ETH.\n"
+    "Critical: 10 ETH\n"
+    "Report a vulnerability via GitHub Security Advisories:\n"
+    "https://github.com/secure/proj/security/advisories/new\n"
+)
+BAD_BOUNTY_TEXT = "# Bug Bounty\nWe pay 50,000 USDC.\nSubmit through Immunefi.\n"
+def fake_bounty(url, params=None, headers=None):
+    if url.endswith("/search/code"):
+        return {"items": [
+            {"repository": {"full_name": "secure/proj"}, "path": "BOUNTY.md"},
+            {"repository": {"full_name": "bad/proj"}, "path": "BOUNTY.md"},
+        ]}
+    if url.endswith("/repos/secure/proj") or url.endswith("/repos/bad/proj"):
+        return dict(archived=False, fork=False, stargazers_count=40, html_url="https://github.com/x/y",
+                    default_branch="main", pushed_at=iso(1), created_at=iso(100), description="Protocol")
+    if url.endswith("/contents/BOUNTY.md"):
+        raw = BAD_BOUNTY_TEXT if "/repos/bad/proj/" in url else BOUNTY_TEXT
+        return {"content": base64.b64encode(raw.encode()).decode()}
+    return None
+github.get = fake_bounty
+st5 = state_mod.State(os.path.join(TMP, "b_state.json"))
+files_b = discovery.file_candidates(st5)
+assert [f["repo"] for f in files_b] == ["secure/proj"], [f["repo"] for f in files_b]
+b = files_b[0]
+assert b["tier"] == "A" and b["submit"] == "GitHub Security Advisory", b
+assert b["line"] == 3 and b["url"].endswith("BOUNTY.md#L3"), b
+mb = discovery.format_message(discovery.group(files_b)[0])
+assert "submit: GitHub Security Advisory" in mb and "BOUNTY.md:3" in mb
+assert "Immunefi" not in mb and "10 ETH" in mb
+ok("discovery: BOUNTY.md crypto bounty kept with submit route; Immunefi submission dropped")
 
 # ---------------------------------------------------------------- notify
 parts = notify.split_message("\n\n".join(["x" * 900] * 10))

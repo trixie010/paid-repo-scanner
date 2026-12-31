@@ -51,13 +51,17 @@ than ~24.5 hours overdue. Looks for paid work **anywhere on GitHub**, using two
 sources merged into one ranked list.
 
 **Issues** created in the last few days with a bounty label, a points label
-(like `200 points`), a program label (`drips-wave`), a dollar amount, or a named
-payout platform. A bare `paid` or `reward` label is **not** enough on its own:
-those mean paid-plan features and in-game rewards in many repos. They only count
-when backed by a payment-context dollar amount or a payout platform.
+(like `200 points`), a money amount, or a named payout platform. A bare `paid`
+or `reward` label is **not** enough on its own: those mean paid-plan features and
+in-game rewards in many repos. They only count when backed by a payment-context
+amount or a payout platform. Proposed or draft bounties are kept as weaker leads
+(tier B), not strong claims.
 
-Issue dollar amounts need payment context: a bounty/reward/payout amount tied to
-work. Unrelated numbers in news or daily-digest issues are rejected, as are
+Payment amounts can be fiat or crypto: `$`/USD (including ACH/wire wording),
+EUR/GBP (`€`/`£`), and common web3 tokens such as USDC, USDT, DAI, ETH, SOL,
+BTC, MATIC and AVAX. Issue money amounts need payment context: a
+bounty/reward/payout amount tied to work. Unrelated numbers in news or
+daily-digest issues are rejected, as are
 costs, settlements, pricing, funding rounds, profit-sharing text and rate tables.
 Payout-platform mentions follow the same rule: work platforms can be a lead,
 while donation/sponsorship platforms (`GitHub Sponsors`, `Open Collective`, etc.)
@@ -66,7 +70,8 @@ or "add funds" template footers.
 
 **Files**: `CONTRIBUTING.md` and `README.md` wording where **the project** says it
 pays contributors, for example "contributors are paid via GitHub Sponsors" or "we
-run a bounty program". The text is read **one sentence at a time**, and a sentence
+run a bounty program", plus `FUNDING.yml` donation-only signals (tier C). The
+text is read **one sentence at a time**, and a sentence
 is thrown out if the payer is not the project or the wording is about
 donations/support. Rejected shapes include:
 
@@ -82,23 +87,29 @@ donations/support. Rejected shapes include:
 - "we have funding to work on them", "payments via PayPal" (costs/support, not a
   claim that contributors are paid)
 
+**`BOUNTY.md`** files are checked for web3 bug bounties and reward tables,
+including crypto rewards and USD/EUR/GBP payouts (ACH, wire, SEPA). The alert
+includes the `submit:` destination: GitHub Security Advisory, an email address,
+or the project's own self-hosted program/page. Findings whose submission goes
+through Cantina, Immunefi, Hackenproof, Intigriti or YesWeHack are skipped, as
+are bounty files that do not state an acceptable submission route.
+
 Every alert links to the source that actually matched: issues link to the exact
 issue URL, and file findings link to the file on its default branch with a
 `#L<line>` anchor for the matching sentence.
 
-Each result shows a tier, why it matched, the matching sentence, and the payout
-channel:
+Each result shows a tier, why it matched, the matching sentence, the submission
+route when found (`BOUNTY.md`), and the payout channel:
 
 | Tier | Meaning |
 |---|---|
-| A | The project says it pays contributors, or money/points sit on an issue |
-| B | A payout platform is named in payment context, or an amount sits near work wording |
+| A | Strong claim: the project says it pays contributors, or a confirmed bounty/payment context has a concrete amount or bounty label tied to the issue |
+| B | Named payout platform/context, or a weaker lead such as an unconfirmed/proposed amount or amount near work wording |
 | C | A `FUNDING.yml` only. Accepts donations, not proof of payouts |
 
-Payout platforms recognised: GitHub Sponsors, Drips, Algora, Opire, Polar,
-Gitcoin, Bountysource, Open Collective, IssueHunt. Drips is flagged
-"ID/KYC likely needed", because Drips Wave asks contributors to verify identity
-before withdrawing. Check that before spending time on any program.
+Payout platforms recognised: GitHub Sponsors, Algora, Opire, Polar, Gitcoin,
+Bountysource, Open Collective, IssueHunt. Check any platform's identity or
+withdrawal requirements before spending time on a program.
 
 **One entry per repo.** If a repo has 50 matching issues you get one entry saying
 "+49 more issues", not 50 lines. At most `MAX_RESULTS` repos (default 12) are
