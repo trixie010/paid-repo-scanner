@@ -69,8 +69,10 @@ need explicit payment-for-work wording and are ignored in "support us", "donate"
 or "add funds" template footers.
 
 **Files**: `CONTRIBUTING.md` and `README.md` wording where **the project** says it
-pays contributors, for example "contributors are paid via GitHub Sponsors" or "we
-run a bounty program", plus `FUNDING.yml` donation-only signals (tier C). The
+pays contributors, for example "we pay contributors", "contributors are paid",
+"contributors are paid via GitHub Sponsors" or "we run a bounty program", plus
+`FUNDING.yml` donation-only signals (tier C). Both `CONTRIBUTING.md` and
+`README.md` are searched directly for those payment phrases. The
 text is read **one sentence at a time**, and a sentence
 is thrown out if the payer is not the project or the wording is about
 donations/support. Rejected shapes include:

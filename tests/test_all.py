@@ -89,6 +89,11 @@ POS = [
   "Merged pull requests earn a share of our sponsorship pool.",
   "Bug fixes are compensated based on complexity.",
   "We pay contributors for accepted fixes.",
+  "Contributors are paid for merged pull requests.",
+  "We compensate contributors for accepted fixes.",
+  "Contributors are compensated for accepted patches.",
+  "We reward contributors for merged PRs.",
+  "Contributors get paid for accepted work.",
   "We offer monetary rewards for accepted patches.",
   "Contributors are remunerated for significant merged work.",
   "Payments are made to contributors through GitHub Sponsors.",
@@ -128,8 +133,17 @@ assert signals.detect_platforms("drips.network algora.io") == [("Algora", False)
 assert signals.classify_text("Join the Stellar Wave on drips.network") is None
 assert not any("drips" in q.lower() or "stellar" in q.lower()
                for q in discovery.ISSUE_QUERIES + discovery.FILE_QUERIES)
+required_contributing_queries = {
+    'filename:CONTRIBUTING.md "we pay contributors"',
+    'filename:CONTRIBUTING.md "contributors are paid"',
+    'filename:CONTRIBUTING.md "we compensate contributors"',
+    'filename:CONTRIBUTING.md "contributors are compensated"',
+    'filename:CONTRIBUTING.md "we reward contributors"',
+    'filename:CONTRIBUTING.md "contributors get paid"',
+}
+assert required_contributing_queries <= set(discovery.FILE_QUERIES)
 assert "channel: unknown" == signals.channel_line([])
-ok("signals: platforms detected, Drips excluded from platforms/queries, unknown channel handled")
+ok("signals: platforms detected, CONTRIBUTING payment queries present, Drips excluded, unknown channel handled")
 
 r = signals.classify_funding_file("github: [alice]\nopen_collective: proj\n")
 assert r["tier"] == "C" and r["line"] == 1
